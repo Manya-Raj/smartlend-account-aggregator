@@ -1,4 +1,3 @@
-
 package com.smartlend.lender.exception;
 
 import java.util.HashMap;
@@ -38,5 +37,17 @@ public class GlobalExceptionHandler {
         error.put("message", exception.getMessage());
 
         return new ResponseEntity<>(error, HttpStatus.NOT_FOUND);
+    }
+
+    // Handle conflicting resource states (409 Conflict)
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<Map<String, String>> handleConflict(
+            IllegalStateException exception) {
+
+        Map<String, String> error = new HashMap<>();
+
+        error.put("message", exception.getMessage());
+
+        return new ResponseEntity<>(error, HttpStatus.CONFLICT);
     }
 }
