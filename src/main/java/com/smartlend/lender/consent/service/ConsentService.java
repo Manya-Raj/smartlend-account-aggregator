@@ -91,4 +91,23 @@ public class ConsentService {
 
         return consentRepository.save(consent);
     }
+    
+    public Consent processConsentNotification(
+            UUID consentId, ConsentStatus newStatus) {
+
+        Consent consent = getConsentById(consentId);
+
+        if (newStatus != ConsentStatus.APPROVED
+                && newStatus != ConsentStatus.REJECTED) {
+            throw new IllegalArgumentException(
+                "Consent can only be approved or rejected"
+            );
+        }
+
+        if (consent.getStatus() == newStatus) {
+            return consent;
+        }
+
+        return updateConsentStatus(consentId, newStatus);
+    }
 }
