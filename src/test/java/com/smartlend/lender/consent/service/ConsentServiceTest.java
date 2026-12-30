@@ -1,3 +1,4 @@
+
 package com.smartlend.lender.consent.service;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -14,7 +15,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.smartlend.lender.consent.entity.Consent;
+import com.smartlend.lender.consent.entity.ConsentAudit;
 import com.smartlend.lender.consent.entity.ConsentStatus;
+import com.smartlend.lender.consent.repository.ConsentAuditRepository;
 import com.smartlend.lender.consent.repository.ConsentRepository;
 import com.smartlend.lender.loan.repository.LoanApplicationRepository;
 
@@ -27,6 +30,9 @@ class ConsentServiceTest {
     @Mock
     private LoanApplicationRepository loanRepository;
 
+    @Mock
+    private ConsentAuditRepository auditRepository;
+
     private ConsentService consentService;
     private UUID consentId;
     private Consent consent;
@@ -34,9 +40,13 @@ class ConsentServiceTest {
     @BeforeEach
     void setUp() {
         consentService = new ConsentService(
-                consentRepository, loanRepository);
+                consentRepository,
+                loanRepository,
+                auditRepository
+        );
 
         consentId = UUID.randomUUID();
+
         consent = new Consent();
         consent.setStatus(ConsentStatus.PENDING);
         consent.setExpiresAt(LocalDateTime.now().plusDays(7));
@@ -44,8 +54,10 @@ class ConsentServiceTest {
 
     @Test
     void shouldApprovePendingConsent() {
+
         when(consentRepository.findById(consentId))
                 .thenReturn(Optional.of(consent));
+
         when(consentRepository.save(consent))
                 .thenReturn(consent);
 
@@ -54,12 +66,16 @@ class ConsentServiceTest {
 
         assertEquals(ConsentStatus.APPROVED, result.getStatus());
         assertNotNull(result.getRespondedAt());
+
         verify(consentRepository).save(consent);
+        verify(auditRepository).save(any(ConsentAudit.class));
     }
 
     @Test
     void shouldIgnoreDuplicateApproval() {
+
         LocalDateTime originalTime = LocalDateTime.now().minusHours(1);
+
         consent.setStatus(ConsentStatus.APPROVED);
         consent.setRespondedAt(originalTime);
 
@@ -71,11 +87,14 @@ class ConsentServiceTest {
 
         assertSame(consent, result);
         assertEquals(originalTime, result.getRespondedAt());
+
         verify(consentRepository, never()).save(any());
+        verify(auditRepository, never()).save(any());
     }
 
     @Test
     void shouldRejectConflictingNotification() {
+
         consent.setStatus(ConsentStatus.APPROVED);
 
         when(consentRepository.findById(consentId))
@@ -86,6 +105,8 @@ class ConsentServiceTest {
                         consentId, ConsentStatus.REJECTED));
 
         assertEquals(ConsentStatus.APPROVED, consent.getStatus());
+
         verify(consentRepository, never()).save(any());
+        verify(auditRepository, never()).save(any());
     }
 }

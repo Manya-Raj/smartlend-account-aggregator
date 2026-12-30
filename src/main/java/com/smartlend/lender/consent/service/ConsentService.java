@@ -5,26 +5,33 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.smartlend.lender.consent.entity.Consent;
+import com.smartlend.lender.consent.entity.ConsentAudit;
 import com.smartlend.lender.consent.entity.ConsentStatus;
+import com.smartlend.lender.consent.repository.ConsentAuditRepository;
 import com.smartlend.lender.consent.repository.ConsentRepository;
 import com.smartlend.lender.exception.ResourceNotFoundException;
 import com.smartlend.lender.loan.entity.LoanApplication;
 import com.smartlend.lender.loan.repository.LoanApplicationRepository;
 
 @Service
+@Transactional
 public class ConsentService {
 
     private final ConsentRepository consentRepository;
     private final LoanApplicationRepository loanRepository;
+    private final ConsentAuditRepository auditRepository;
 
     public ConsentService(
             ConsentRepository consentRepository,
-            LoanApplicationRepository loanRepository) {
+            LoanApplicationRepository loanRepository,
+            ConsentAuditRepository auditRepository) {
 
         this.consentRepository = consentRepository;
         this.loanRepository = loanRepository;
+        this.auditRepository = auditRepository;
     }
 
     // Create a consent request for a loan application
@@ -48,10 +55,20 @@ public class ConsentService {
         consent.setStatus(ConsentStatus.PENDING);
         consent.setExpiresAt(LocalDateTime.now().plusDays(7));
 
-        return consentRepository.save(consent);
+        Consent savedConsent = consentRepository.save(consent);
+
+        recordAudit(
+            savedConsent,
+            null,
+            ConsentStatus.PENDING,
+            "CONSENT_CREATED"
+        );
+
+        return savedConsent;
     }
 
     // Get consent by ID
+    @Transactional(readOnly = true)
     public Consent getConsentById(UUID consentId) {
 
         return consentRepository.findById(consentId)
@@ -62,11 +79,49 @@ public class ConsentService {
                 );
     }
 
-    // Approve or reject consent
+    // Manually approve or reject consent
     public Consent updateConsentStatus(
             UUID consentId, ConsentStatus newStatus) {
 
         Consent consent = getConsentById(consentId);
+
+        return changeConsentStatus(
+            consent,
+            newStatus,
+            "MANUAL_UPDATE"
+        );
+    }
+
+    // Process Account Aggregator consent notification
+    public Consent processConsentNotification(
+            UUID consentId, ConsentStatus newStatus) {
+
+        Consent consent = getConsentById(consentId);
+
+        if (newStatus != ConsentStatus.APPROVED
+                && newStatus != ConsentStatus.REJECTED) {
+            throw new IllegalArgumentException(
+                "Consent can only be approved or rejected"
+            );
+        }
+
+        // Repeated notification with the same status is idempotent.
+        if (consent.getStatus() == newStatus) {
+            return consent;
+        }
+
+        return changeConsentStatus(
+            consent,
+            newStatus,
+            "AA_NOTIFICATION"
+        );
+    }
+
+    // Common method for changing consent status and recording audit
+    private Consent changeConsentStatus(
+            Consent consent,
+            ConsentStatus newStatus,
+            String triggerSource) {
 
         if (consent.getStatus() != ConsentStatus.PENDING) {
             throw new IllegalStateException(
@@ -82,32 +137,54 @@ public class ConsentService {
         }
 
         if (consent.getExpiresAt().isBefore(LocalDateTime.now())) {
+
+            ConsentStatus previousStatus = consent.getStatus();
+
             consent.setStatus(ConsentStatus.EXPIRED);
-            return consentRepository.save(consent);
+
+            Consent savedConsent = consentRepository.save(consent);
+
+            recordAudit(
+                savedConsent,
+                previousStatus,
+                ConsentStatus.EXPIRED,
+                "CONSENT_EXPIRED"
+            );
+
+            return savedConsent;
         }
+
+        ConsentStatus previousStatus = consent.getStatus();
 
         consent.setStatus(newStatus);
         consent.setRespondedAt(LocalDateTime.now());
 
-        return consentRepository.save(consent);
+        Consent savedConsent = consentRepository.save(consent);
+
+        recordAudit(
+            savedConsent,
+            previousStatus,
+            newStatus,
+            triggerSource
+        );
+
+        return savedConsent;
     }
-    
-    public Consent processConsentNotification(
-            UUID consentId, ConsentStatus newStatus) {
 
-        Consent consent = getConsentById(consentId);
+    // Save consent status change in audit table
+    private void recordAudit(
+            Consent consent,
+            ConsentStatus previousStatus,
+            ConsentStatus newStatus,
+            String triggerSource) {
 
-        if (newStatus != ConsentStatus.APPROVED
-                && newStatus != ConsentStatus.REJECTED) {
-            throw new IllegalArgumentException(
-                "Consent can only be approved or rejected"
-            );
-        }
+        ConsentAudit audit = new ConsentAudit();
 
-        if (consent.getStatus() == newStatus) {
-            return consent;
-        }
+        audit.setConsent(consent);
+        audit.setPreviousStatus(previousStatus);
+        audit.setNewStatus(newStatus);
+        audit.setTriggerSource(triggerSource);
 
-        return updateConsentStatus(consentId, newStatus);
+        auditRepository.save(audit);
     }
 }
