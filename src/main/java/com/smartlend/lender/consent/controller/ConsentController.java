@@ -57,6 +57,14 @@ public class ConsentController {
 
         return mapToResponse(consent);
     }
+    // Revoke an approved consent
+    @PutMapping("/{id}/revoke")
+    public ConsentResponse revokeConsent(@PathVariable UUID id) {
+
+        Consent consent = consentService.revokeConsent(id);
+
+        return mapToResponse(consent);
+    }
 
     // Get complete audit history for a consent
     @GetMapping("/{id}/audit")

@@ -147,4 +147,70 @@ class ConsentServiceTest {
         verify(auditRepository)
                 .findByConsentIdOrderByChangedAtAsc(consentId);
     }
+
+    @Test
+void shouldRevokeApprovedConsent() {
+
+    // Arrange
+    consent.setStatus(ConsentStatus.APPROVED);
+
+    when(consentRepository.findById(consentId))
+            .thenReturn(Optional.of(consent));
+
+    when(consentRepository.save(consent))
+            .thenReturn(consent);
+
+    // Act
+    Consent result = consentService.revokeConsent(consentId);
+
+    // Assert
+    assertEquals(ConsentStatus.REVOKED, result.getStatus());
+    assertNotNull(result.getRespondedAt());
+
+    verify(consentRepository).save(consent);
+    verify(auditRepository).save(any(ConsentAudit.class));
+}
+
+@Test
+void shouldRejectRevocationOfPendingConsent() {
+
+    // Arrange
+    when(consentRepository.findById(consentId))
+            .thenReturn(Optional.of(consent));
+
+    // Act and Assert
+    assertThrows(IllegalStateException.class,
+            () -> consentService.revokeConsent(consentId));
+
+    assertEquals(ConsentStatus.PENDING, consent.getStatus());
+
+    verify(consentRepository, never()).save(any());
+    verify(auditRepository, never()).save(any());
+}
+
+@Test
+void shouldExpirePendingConsents() {
+
+    // Arrange
+    consent.setStatus(ConsentStatus.PENDING);
+    consent.setExpiresAt(LocalDateTime.now().minusDays(1));
+
+    when(consentRepository.findByStatusAndExpiresAtBefore(
+            eq(ConsentStatus.PENDING),
+            any(LocalDateTime.class)))
+            .thenReturn(List.of(consent));
+
+    when(consentRepository.save(consent))
+            .thenReturn(consent);
+
+    // Act
+    int expiredCount = consentService.expirePendingConsents();
+
+    // Assert
+    assertEquals(1, expiredCount);
+    assertEquals(ConsentStatus.EXPIRED, consent.getStatus());
+
+    verify(consentRepository).save(consent);
+    verify(auditRepository).save(any(ConsentAudit.class));
+}
 }

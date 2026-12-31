@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.scheduling.annotation.Scheduled;
 
 import com.smartlend.lender.consent.entity.Consent;
 import com.smartlend.lender.consent.entity.ConsentAudit;
@@ -96,6 +97,47 @@ public class ConsentService {
         );
     }
 
+    // Automatically check for expired consents every minute
+    @Scheduled(fixedDelay = 60000)
+    public void expirePendingConsentsAutomatically() {
+        int expiredCount = expirePendingConsents();
+
+        if (expiredCount > 0) {
+            System.out.println(
+                "Automatically expired " + expiredCount + " consent(s)."
+            );
+        }
+    }
+    // Revoke an already approved consent
+    public Consent revokeConsent(UUID consentId) {
+
+        Consent consent = getConsentById(consentId);
+
+        // Only approved consent can be revoked
+        if (consent.getStatus() != ConsentStatus.APPROVED) {
+            throw new IllegalStateException(
+                    "Only approved consents can be revoked"
+            );
+        }
+
+        ConsentStatus previousStatus = consent.getStatus();
+
+        consent.setStatus(ConsentStatus.REVOKED);
+        consent.setRespondedAt(LocalDateTime.now());
+
+        Consent savedConsent = consentRepository.save(consent);
+
+        // Record revocation in audit history
+        recordAudit(
+                savedConsent,
+                previousStatus,
+                ConsentStatus.REVOKED,
+                "CONSENT_REVOKED"
+        );
+
+        return savedConsent;
+    }
+
     // Process Account Aggregator consent notification
     public Consent processConsentNotification(
             UUID consentId, ConsentStatus newStatus) {
@@ -173,6 +215,37 @@ public class ConsentService {
         );
 
         return savedConsent;
+    }
+
+    // Automatically expire all pending consents whose expiry time has passed
+    public int expirePendingConsents() {
+
+        LocalDateTime currentTime = LocalDateTime.now();
+
+        // Find all pending consents that have expired
+        List<Consent> expiredConsents =
+                consentRepository.findByStatusAndExpiresAtBefore(
+                        ConsentStatus.PENDING,
+                        currentTime
+                );
+
+        // Update each consent and record its audit history
+        for (Consent consent : expiredConsents) {
+
+            consent.setStatus(ConsentStatus.EXPIRED);
+
+            Consent savedConsent = consentRepository.save(consent);
+
+            recordAudit(
+                    savedConsent,
+                    ConsentStatus.PENDING,
+                    ConsentStatus.EXPIRED,
+                    "CONSENT_EXPIRED"
+            );
+        }
+
+        // Return the number of expired consents
+        return expiredConsents.size();
     }
     
     // Get complete audit history for a consent
