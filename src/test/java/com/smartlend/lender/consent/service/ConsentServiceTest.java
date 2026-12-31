@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.smartlend.lender.consent.dto.ConsentAuditResponse;
 import com.smartlend.lender.consent.entity.Consent;
 import com.smartlend.lender.consent.entity.ConsentAudit;
 import com.smartlend.lender.consent.entity.ConsentStatus;
@@ -108,5 +110,41 @@ class ConsentServiceTest {
 
         verify(consentRepository, never()).save(any());
         verify(auditRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldReturnConsentAuditHistory() {
+
+        // Arrange
+        ConsentAudit audit = new ConsentAudit();
+
+        audit.setConsent(consent);
+        audit.setPreviousStatus(ConsentStatus.PENDING);
+        audit.setNewStatus(ConsentStatus.APPROVED);
+        audit.setTriggerSource("MANUAL_UPDATE");
+
+        when(consentRepository.findById(consentId))
+                .thenReturn(Optional.of(consent));
+
+        when(auditRepository.findByConsentIdOrderByChangedAtAsc(consentId))
+                .thenReturn(List.of(audit));
+
+        // Act
+        List<ConsentAuditResponse> result =
+                consentService.getConsentAuditHistory(consentId);
+
+        // Assert
+        assertEquals(1, result.size());
+
+        ConsentAuditResponse response = result.get(0);
+
+        assertEquals(ConsentStatus.PENDING, response.getPreviousStatus());
+        assertEquals(ConsentStatus.APPROVED, response.getNewStatus());
+        assertEquals("MANUAL_UPDATE", response.getTriggerSource());
+
+        verify(consentRepository).findById(consentId);
+
+        verify(auditRepository)
+                .findByConsentIdOrderByChangedAtAsc(consentId);
     }
 }

@@ -2,6 +2,8 @@
 package com.smartlend.lender.consent.controller;
 
 import java.util.UUID;
+import java.util.List;
+import com.smartlend.lender.consent.dto.ConsentAuditResponse;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -55,6 +57,15 @@ public class ConsentController {
 
         return mapToResponse(consent);
     }
+
+    // Get complete audit history for a consent
+    @GetMapping("/{id}/audit")
+    public List<ConsentAuditResponse> getConsentAuditHistory(
+            @PathVariable UUID id) {
+
+        return consentService.getConsentAuditHistory(id);
+    }
+
 
     // Convert Entity into Response DTO
     private ConsentResponse mapToResponse(Consent consent) {

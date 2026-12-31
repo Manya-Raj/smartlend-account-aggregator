@@ -3,6 +3,9 @@ package com.smartlend.lender.consent.service;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
+import java.util.List;
+import java.util.stream.Collectors;
+
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +18,7 @@ import com.smartlend.lender.consent.repository.ConsentRepository;
 import com.smartlend.lender.exception.ResourceNotFoundException;
 import com.smartlend.lender.loan.entity.LoanApplication;
 import com.smartlend.lender.loan.repository.LoanApplicationRepository;
+import com.smartlend.lender.consent.dto.ConsentAuditResponse;
 
 @Service
 @Transactional
@@ -170,6 +174,35 @@ public class ConsentService {
 
         return savedConsent;
     }
+    
+    // Get complete audit history for a consent
+    @Transactional(readOnly = true)
+    public List<ConsentAuditResponse> getConsentAuditHistory(UUID consentId) {
+
+        // First, verify that the consent exists
+        getConsentById(consentId);
+
+        // Retrieve audit records in chronological order
+        List<ConsentAudit> auditRecords =
+                auditRepository.findByConsentIdOrderByChangedAtAsc(consentId);
+
+        // Convert entity records into response DTOs
+        return auditRecords.stream()
+                .map(audit -> {
+                    ConsentAuditResponse response =
+                            new ConsentAuditResponse();
+
+                    response.setId(audit.getId());
+                    response.setPreviousStatus(audit.getPreviousStatus());
+                    response.setNewStatus(audit.getNewStatus());
+                    response.setTriggerSource(audit.getTriggerSource());
+                    response.setChangedAt(audit.getChangedAt());
+
+                    return response;
+                })
+                .collect(Collectors.toList());
+    }
+
 
     // Save consent status change in audit table
     private void recordAudit(
